@@ -1,0 +1,239 @@
+// ÖzelDersim.com — Prisma Schema
+// Çoklu öğretmen özel ders takip platformu
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// --- Kullanıcılar ---
+
+enum UserRole {
+  TEACHER
+  STUDENT
+  ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  phone         String?
+  avatar        String?
+  role          UserRole  @default(STUDENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Teacher specific
+  teacherProfile TeacherProfile?
+  lessonsGiven   Lesson[]       @relation("TeacherLessons")
+  lessonsTaken   Lesson[]       @relation("StudentLessons")
+  reviews        Review[]
+
+  @@map("users")
+}
+
+model City {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  districts District[]
+  teachers  TeacherCity[]
+  lessons   Lesson[]
+  lessonRequests LessonRequest[]
+
+  @@map("cities")
+}
+
+model District {
+  id      String  @id @default(cuid())
+  name    String
+  cityId  String
+  city    City    @relation(fields: [cityId], references: [id])
+  teachers TeacherDistrict[]
+  lessons Lesson[]
+
+  @@unique([cityId, name])
+  @@map("districts")
+}
+
+// --- Öğretmen Profili ---
+
+model Subject {
+  id          String         @id @default(cuid())
+  name        String         @unique
+  slug        String         @unique
+  teachers    TeacherSubject[]
+  lessons     Lesson[]
+  requests    LessonRequest[]
+
+  @@map("subjects")
+}
+
+model TeacherProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id])
+
+  // Detaylar
+  title           String   @db.VarChar(200)       // "Deneyimli Matematik Öğretmeni"
+  bio             String?  @db.Text
+  experienceYears Int      @default(0)
+
+  // Fiyat
+  hourlyRate      Decimal  @db.Decimal(10, 2)    // ₺/saat
+  currency        String   @default("TRY")
+
+  // Özellikler
+  isVerified      Boolean  @default(false)
+  isActive        Boolean  @default(true)
+
+  // İletişim
+  whatsappUrl     String?                       // wa.me formatında
+
+  // Sosyal
+  instagram       String?
+  youtube         String?
+
+  // Çalışma bilgileri
+  lessonModeOnline  Boolean @default(true)
+  lessonModeOffline Boolean @default(true)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // İlişkiler
+  subjects        TeacherSubject[]
+  cities          TeacherCity[]
+  districts       TeacherDistrict[]
+  reviews         Review[]
+  teacherLessons  Lesson[]  @relation("LessonsGiven")
+
+  @@map("teacher_profiles")
+}
+
+model TeacherSubject {
+  id           String        @id @default(cuid())
+  teacherId    String
+  subjectId    String
+  teacher      TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subject      Subject        @relation(fields: [subjectId], references: [id])
+
+  @@unique([teacherId, subjectId])
+  @@map("teacher_subjects")
+}
+
+model TeacherCity {
+  id        String        @id @default(cuid())
+  teacherId String
+  cityId    String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  city      City           @relation(fields: [cityId], references: [id])
+
+  @@unique([teacherId, cityId])
+  @@map("teacher_cities")
+}
+
+model TeacherDistrict {
+  id         String        @id @default(cuid())
+  teacherId  String
+  districtId String
+  teacher    TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  district   District       @relation(fields: [districtId], references: [id])
+
+  @@unique([teacherId, districtId])
+  @@map("teacher_districts")
+}
+
+// --- Ders & Talepler ---
+
+enum LessonStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  COMPLETED
+  CANCELLED
+}
+
+enum LessonMode {
+  ONLINE
+  OFFLINE
+}
+
+model Lesson {
+  id          String       @id @default(cuid())
+
+  teacherId   String
+  teacherProfileId String
+  studentId   String
+  subjectId   String
+  cityId      String
+  districtId  String?
+
+  teacher     User         @relation("TeacherLessons", fields: [teacherId], references: [id])
+  teacherProfile TeacherProfile @relation("LessonsGiven", fields: [teacherProfileId], references: [id])
+  student     User         @relation("StudentLessons", fields: [studentId], references: [id])
+  subject     Subject      @relation(fields: [subjectId], references: [id])
+  city        City         @relation(fields: [cityId], references: [id])
+  district    District?    @relation(fields: [districtId], references: [id])
+
+  mode        LessonMode   @default(ONLINE)
+  status      LessonStatus @default(PENDING)
+  price       Decimal      @db.Decimal(10, 2)
+  hours       Int          @default(1)
+
+  reviews     Review[]
+
+  // Zamanlama
+  scheduledAt DateTime?
+  notes        String?     @db.Text
+
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("lessons")
+}
+
+model LessonRequest {
+  id          String       @id @default(cuid())
+
+  studentName String
+  studentPhone String
+  studentEmail String?
+  subjectId   String
+  cityId      String
+
+  subject     Subject      @relation(fields: [subjectId], references: [id])
+  city        City         @relation(fields: [cityId], references: [id])
+
+  message     String?      @db.Text
+  status      LessonStatus @default(PENDING)
+
+  createdAt   DateTime     @default(now())
+
+  @@map("lesson_requests")
+}
+
+// --- Değerlendirmeler ---
+
+model Review {
+  id          String        @id @default(cuid())
+  teacherId   String
+  studentId   String
+  lessonId    String?
+
+  teacher     TeacherProfile @relation(fields: [teacherId], references: [id])
+  student     User           @relation(fields: [studentId], references: [id])
+  lesson      Lesson?        @relation(fields: [lessonId], references: [id])
+
+  rating      Int           // 1-5
+  comment     String?       @db.Text
+
+  createdAt   DateTime      @default(now())
+
+  @@unique([teacherId, studentId, lessonId])
+  @@map("reviews")
+}
